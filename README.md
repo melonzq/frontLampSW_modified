@@ -1,1 +1,42 @@
 # frontLampSW_modified
+
+
+BVE5/6 前照灯插件。基于仙ナセ氏「前照灯・減光SWプラグイン」改造。
+
+https://www.sennase.net/bve/plugin/
+
+
+
+## 功能
+
+- 关断、弱光灯、强光灯，各一个键控制。
+- 键位和 panel 接口均可在 `frontLampSW.ini` 中修改。
+
+
+
+## 配置文件
+
+```ini
+[Keys]
+Off=L
+LowBeam=K
+HighBeam=J
+
+[Panel]
+LowBeam=221
+HighBeam=220
+```
+
+
+## 编译
+
+使用 Visual Studio 2022 打开 `frontLampSW.sln`，选择：
+
+| 配置 | 平台 | 输出 |
+|---|---|---|
+| Release | Win32 | `bin\Win32\Release\frontLampSW.dll` |
+| Release | x64 | `bin\x64\Release\frontLampSW_x64.dll` |
+
+工程使用 MSVC v143 工具集。构建后自动复制 INI 到输出目录。
+
+
