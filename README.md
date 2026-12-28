@@ -18,9 +18,9 @@ https://www.sennase.net/bve/plugin/
 
 ```ini
 [Keys]
-Off=L
+Off=J
 LowBeam=K
-HighBeam=J
+HighBeam=L
 
 [Panel]
 ; 灯光效果接口
