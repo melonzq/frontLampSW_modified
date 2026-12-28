@@ -23,8 +23,11 @@ LowBeam=K
 HighBeam=J
 
 [Panel]
+; 灯光效果接口
 LowBeam=221
 HighBeam=220
+; 灯光模式指示
+Mode=222
 ```
 
 
