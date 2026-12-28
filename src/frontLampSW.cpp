@@ -29,6 +29,9 @@ struct PluginConfig {
     // ATS panel subject indexes. Preserve the original plugin defaults.
     int lowBeamPanel = 221;
     int highBeamPanel = 220;
+
+    // 新增：灯光模式数值输出接口
+    int lampModePanel = 222;
 };
 
 PluginConfig g_config;
@@ -73,6 +76,7 @@ void CreateDefaultIniIfMissing()
     WritePrivateProfileStringW(L"Keys", L"HighBeam", L"J", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"LowBeam", L"221", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"HighBeam", L"220", g_iniPath);
+    WritePrivateProfileStringW(L"Panel", L"Mode", L"222", g_iniPath);
 }
 
 int ParseAtsKeyName(const wchar_t* name, int fallback)
@@ -135,11 +139,16 @@ void LoadConfiguration()
 
     const int lowPanel = ReadPanelIndex(L"LowBeam", 221);
     const int highPanel = ReadPanelIndex(L"HighBeam", 220);
+    const int modePanel = ReadPanelIndex(L"Mode", 222);
 
-    // Two lamp states must never write to the same panel subject.
-    if (lowPanel != highPanel) {
+    // 三个 PANEL 接口必须互不重复，避免输出互相覆盖。
+    if (lowPanel != highPanel &&
+        lowPanel != modePanel &&
+        highPanel != modePanel) {
+    
         g_config.lowBeamPanel = lowPanel;
         g_config.highBeamPanel = highPanel;
+        g_config.lampModePanel = modePanel;
     }
 }
 
@@ -213,15 +222,21 @@ void WINAPI Initialize(int)
 ATS_HANDLES WINAPI Elapse(ATS_VEHICLESTATE, int* panel, int*)
 {
     if (panel != nullptr) {
-        // Clear both outputs on every frame, then assert exactly one output
-        // according to the exclusive lamp mode.
+
+        // 每帧先清零
         panel[g_config.lowBeamPanel] = 0;
         panel[g_config.highBeamPanel] = 0;
+        panel[g_config.lampModePanel] = 0;
 
         if (g_lampMode == LampMode::LowBeam) {
+
             panel[g_config.lowBeamPanel] = 1;
+            panel[g_config.lampModePanel] = 2;
+
         } else if (g_lampMode == LampMode::HighBeam) {
+
             panel[g_config.highBeamPanel] = 1;
+            panel[g_config.lampModePanel] = 3;
         }
     }
 
