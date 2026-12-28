@@ -218,12 +218,12 @@ ATS_HANDLES WINAPI Elapse(ATS_VEHICLESTATE, int* panel, int*)
         if (g_lampMode == LampMode::LowBeam) {
 
             panel[g_config.lowBeamPanel] = 1;
-            panel[g_config.lampModePanel] = 2;
+            panel[g_config.lampModePanel] = 1;
 
         } else if (g_lampMode == LampMode::HighBeam) {
 
             panel[g_config.highBeamPanel] = 1;
-            panel[g_config.lampModePanel] = 3;
+            panel[g_config.lampModePanel] = 2;
         }
     }
 
