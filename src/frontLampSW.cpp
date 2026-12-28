@@ -21,16 +21,14 @@ enum class LampMode : int {
 
 struct PluginConfig {
     // ATS key channel numbers defined by the official atsplugin.h:
-    // J=13, K=14, L=15.
-    int offKey = ATS_KEY_L;
+
+    int offKey = ATS_KEY_J;
     int lowBeamKey = ATS_KEY_K;
-    int highBeamKey = ATS_KEY_J;
+    int highBeamKey = ATS_KEY_L;
 
     // ATS panel subject indexes. Preserve the original plugin defaults.
     int lowBeamPanel = 221;
     int highBeamPanel = 220;
-
-    // 新增：灯光模式数值输出接口
     int lampModePanel = 222;
 };
 
@@ -71,9 +69,9 @@ void CreateDefaultIniIfMissing()
         return;
     }
 
-    WritePrivateProfileStringW(L"Keys", L"Off", L"L", g_iniPath);
+    WritePrivateProfileStringW(L"Keys", L"Off", L"J", g_iniPath);
     WritePrivateProfileStringW(L"Keys", L"LowBeam", L"K", g_iniPath);
-    WritePrivateProfileStringW(L"Keys", L"HighBeam", L"J", g_iniPath);
+    WritePrivateProfileStringW(L"Keys", L"HighBeam", L"L", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"LowBeam", L"221", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"HighBeam", L"220", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"Mode", L"222", g_iniPath);
@@ -125,31 +123,22 @@ void LoadConfiguration()
         return;
     }
 
-    const int offKey = ReadAtsKey(L"Off", L"L", ATS_KEY_L);
+    const int offKey = ReadAtsKey(L"Off", L"J", ATS_KEY_J);
     const int lowKey = ReadAtsKey(L"LowBeam", L"K", ATS_KEY_K);
-    const int highKey = ReadAtsKey(L"HighBeam", L"J", ATS_KEY_J);
+    const int highKey = ReadAtsKey(L"HighBeam", L"L", ATS_KEY_L);
 
-    // Each command must have a unique ATS key channel. If the INI has
-    // conflicting assignments, use all three documented defaults.
-    if (offKey != lowKey && offKey != highKey && lowKey != highKey) {
-        g_config.offKey = offKey;
-        g_config.lowBeamKey = lowKey;
-        g_config.highBeamKey = highKey;
-    }
+    g_config.offKey = offKey;
+    g_config.lowBeamKey = lowKey;
+    g_config.highBeamKey = highKey;
+
 
     const int lowPanel = ReadPanelIndex(L"LowBeam", 221);
     const int highPanel = ReadPanelIndex(L"HighBeam", 220);
     const int modePanel = ReadPanelIndex(L"Mode", 222);
 
-    // 三个 PANEL 接口必须互不重复，避免输出互相覆盖。
-    if (lowPanel != highPanel &&
-        lowPanel != modePanel &&
-        highPanel != modePanel) {
-    
-        g_config.lowBeamPanel = lowPanel;
-        g_config.highBeamPanel = highPanel;
-        g_config.lampModePanel = modePanel;
-    }
+    g_config.lowBeamPanel = lowPanel;
+    g_config.highBeamPanel = highPanel;
+    g_config.lampModePanel = modePanel;
 }
 
 void ResetLampMode()
@@ -222,8 +211,6 @@ void WINAPI Initialize(int)
 ATS_HANDLES WINAPI Elapse(ATS_VEHICLESTATE, int* panel, int*)
 {
     if (panel != nullptr) {
-
-        // 每帧先清零
         panel[g_config.lowBeamPanel] = 0;
         panel[g_config.highBeamPanel] = 0;
         panel[g_config.lampModePanel] = 0;
@@ -261,7 +248,7 @@ void WINAPI SetReverser(int position)
 void WINAPI KeyDown(int atsKeyCode)
 {
     // KeyDown receives ATS_KEY_* channel numbers, not physical keyboard
-    // virtual-key codes. L=15, K=14, J=13 according to atsplugin.h.
+
     if (atsKeyCode == g_config.offKey) {
         g_lampMode = LampMode::Off;
     } else if (atsKeyCode == g_config.lowBeamKey) {
