@@ -1,4 +1,4 @@
-#include <windows.h>
+﻿#include <windows.h>
 
 // The official BVE header declares the ATS callbacks. Give those declarations
 // C linkage so the loader sees the exact ATS callback names on both targets.
@@ -30,10 +30,46 @@ struct PluginConfig {
     int lowBeamPanel = 221;
     int highBeamPanel = 220;
     int lampModePanel = 222;
+
+    // ATS sound indexes from the vehicle's Sound.cfg [ Ats ] section.
+    // -1 disables the corresponding sound.
+    int keyDownSound = -1;
+    int keyUpSound = -1;
 };
 
 PluginConfig g_config;
 LampMode g_lampMode = LampMode::Off;
+
+// Key callbacks queue events; Elapse consumes one event per sound channel
+// per frame so repeated events are not collapsed into a single PLAY command.
+volatile LONG g_pendingKeyDownSounds = 0;
+volatile LONG g_pendingKeyUpSounds = 0;
+bool g_keyPressed[16] = {};
+
+void QueueSoundEvent(volatile LONG* pending)
+{
+    LONG current = InterlockedCompareExchange(pending, 0, 0);
+    while (current < 0x7fffffff) {
+        const LONG previous = InterlockedCompareExchange(pending, current + 1, current);
+        if (previous == current) {
+            return;
+        }
+        current = previous;
+    }
+}
+
+bool ConsumeSoundEvent(volatile LONG* pending)
+{
+    LONG current = InterlockedCompareExchange(pending, 0, 0);
+    while (current > 0) {
+        const LONG previous = InterlockedCompareExchange(pending, current - 1, current);
+        if (previous == current) {
+            return true;
+        }
+        current = previous;
+    }
+    return false;
+}
 
 // This plugin does not control traction/braking. It passes the handle state
 // received from BVE back unchanged.
@@ -75,6 +111,8 @@ void CreateDefaultIniIfMissing()
     WritePrivateProfileStringW(L"Panel", L"LowBeam", L"221", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"HighBeam", L"220", g_iniPath);
     WritePrivateProfileStringW(L"Panel", L"Mode", L"222", g_iniPath);
+    WritePrivateProfileStringW(L"Sound", L"KeyDown", L"-1", g_iniPath);
+    WritePrivateProfileStringW(L"Sound", L"KeyUp", L"-1", g_iniPath);
 }
 
 int ParseAtsKeyName(const wchar_t* name, int fallback)
@@ -113,6 +151,13 @@ int ReadPanelIndex(const wchar_t* iniName, int defaultValue)
     return (value >= 0 && value <= 255) ? value : defaultValue;
 }
 
+int ReadSoundIndex(const wchar_t* iniName, int defaultValue)
+{
+    const int value = GetPrivateProfileIntW(
+        L"Sound", iniName, defaultValue, g_iniPath);
+    return (value >= -1 && value <= 255) ? value : defaultValue;
+}
+
 void LoadConfiguration()
 {
     g_config = PluginConfig{};
@@ -139,11 +184,18 @@ void LoadConfiguration()
     g_config.lowBeamPanel = lowPanel;
     g_config.highBeamPanel = highPanel;
     g_config.lampModePanel = modePanel;
+
+    g_config.keyDownSound = ReadSoundIndex(L"KeyDown", -1);
+    g_config.keyUpSound = ReadSoundIndex(L"KeyUp", -1);
+
 }
 
 void ResetLampMode()
 {
     g_lampMode = LampMode::Off;
+    ZeroMemory(g_keyPressed, sizeof(g_keyPressed));
+    InterlockedExchange(&g_pendingKeyDownSounds, 0);
+    InterlockedExchange(&g_pendingKeyUpSounds, 0);
 }
 
 } // namespace
@@ -208,8 +260,36 @@ void WINAPI Initialize(int)
     ResetLampMode();
 }
 
-ATS_HANDLES WINAPI Elapse(ATS_VEHICLESTATE, int* panel, int*)
+ATS_HANDLES WINAPI Elapse(ATS_VEHICLESTATE, int* panel, int* sound)
 {
+    if (sound != nullptr) {
+        // If both settings intentionally use the same ATS sound slot, serialize
+        // their requests because one slot can carry only one command per frame.
+        if (g_config.keyDownSound >= 0 &&
+            g_config.keyDownSound == g_config.keyUpSound) {
+            const int soundIndex = g_config.keyDownSound;
+            sound[soundIndex] = ATS_SOUND_CONTINUE;
+            if (ConsumeSoundEvent(&g_pendingKeyDownSounds) ||
+                ConsumeSoundEvent(&g_pendingKeyUpSounds)) {
+                sound[soundIndex] = ATS_SOUND_PLAY;
+            }
+        } else {
+            if (g_config.keyDownSound >= 0) {
+                sound[g_config.keyDownSound] = ATS_SOUND_CONTINUE;
+                if (ConsumeSoundEvent(&g_pendingKeyDownSounds)) {
+                    sound[g_config.keyDownSound] = ATS_SOUND_PLAY;
+                }
+            }
+
+            if (g_config.keyUpSound >= 0) {
+                sound[g_config.keyUpSound] = ATS_SOUND_CONTINUE;
+                if (ConsumeSoundEvent(&g_pendingKeyUpSounds)) {
+                    sound[g_config.keyUpSound] = ATS_SOUND_PLAY;
+                }
+            }
+        }
+    }
+
     if (panel != nullptr) {
         panel[g_config.lowBeamPanel] = 0;
         panel[g_config.highBeamPanel] = 0;
@@ -247,7 +327,28 @@ void WINAPI SetReverser(int position)
 
 void WINAPI KeyDown(int atsKeyCode)
 {
-    // KeyDown receives ATS_KEY_* channel numbers, not physical keyboard
+    // KeyDown receives ATS_KEY_* channel numbers, not physical keyboard keys.
+    if (atsKeyCode < 0 || atsKeyCode >= 16) {
+        return;
+    }
+
+    const bool isLampKey =
+        atsKeyCode == g_config.offKey ||
+        atsKeyCode == g_config.lowBeamKey ||
+        atsKeyCode == g_config.highBeamKey;
+
+    if (!isLampKey) {
+        return;
+    }
+
+    // Play only on the up-to-down edge; repeated KeyDown callbacks while held
+    // must not repeatedly retrigger the button sound.
+    if (!g_keyPressed[atsKeyCode]) {
+        g_keyPressed[atsKeyCode] = true;
+        if (g_config.keyDownSound >= 0) {
+            QueueSoundEvent(&g_pendingKeyDownSounds);
+        }
+    }
 
     if (atsKeyCode == g_config.offKey) {
         g_lampMode = LampMode::Off;
@@ -258,7 +359,27 @@ void WINAPI KeyDown(int atsKeyCode)
     }
 }
 
-void WINAPI KeyUp(int) {}
+void WINAPI KeyUp(int atsKeyCode)
+{
+    if (atsKeyCode < 0 || atsKeyCode >= 16) {
+        return;
+    }
+
+    const bool isLampKey =
+        atsKeyCode == g_config.offKey ||
+        atsKeyCode == g_config.lowBeamKey ||
+        atsKeyCode == g_config.highBeamKey;
+
+    if (!isLampKey || !g_keyPressed[atsKeyCode]) {
+        return;
+    }
+
+    g_keyPressed[atsKeyCode] = false;
+    if (g_config.keyUpSound >= 0) {
+        QueueSoundEvent(&g_pendingKeyUpSounds);
+    }
+}
+
 void WINAPI HornBlow(int) {}
 void WINAPI DoorOpen(void) {}
 void WINAPI DoorClose(void) {}
